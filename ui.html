@@ -1,0 +1,430 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Assistant équipe — chat local</title>
+<style>
+:root { --bg:#0f1420; --panel:#171e2e; --panel2:#1e2740; --text:#e8ecf5; --muted:#8b96ad; --accent:#5b8cff; --border:#2c3654; --ok:#3ecf7a; --err:#e05555; }
+* { box-sizing:border-box; }
+body { margin:0; font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif; background:var(--bg); color:var(--text); display:flex; flex-direction:column; height:100vh; }
+header { display:flex; align-items:center; gap:12px; padding:12px 20px; background:var(--panel); border-bottom:1px solid #232c44; flex-wrap:wrap; }
+header h1 { font-size:16px; margin:0; font-weight:600; }
+.status { font-size:12px; color:var(--muted); display:flex; align-items:center; gap:6px; }
+.dot { width:8px; height:8px; border-radius:50%; background:var(--err); flex:none; }
+.dot.ok { background:var(--ok); }
+.hbtns { margin-left:auto; display:flex; gap:8px; }
+button { background:var(--panel2); color:var(--text); border:1px solid var(--border); border-radius:8px; padding:7px 12px; cursor:pointer; font-size:13px; font-family:inherit; }
+button:hover { background:#26314e; }
+button.primary { background:var(--accent); border-color:var(--accent); color:#fff; font-weight:600; }
+button.danger { color:#ff9b9b; }
+#chat { flex:1; overflow-y:auto; padding:24px; display:flex; flex-direction:column; gap:14px; max-width:880px; width:100%; margin:0 auto; }
+.msg { padding:12px 16px; border-radius:12px; line-height:1.55; font-size:14.5px; white-space:pre-wrap; word-wrap:break-word; }
+.msg.user { background:#25406e; align-self:flex-end; max-width:75%; border-bottom-right-radius:4px; }
+.msg.assistant { background:var(--panel2); align-self:flex-start; max-width:92%; border-bottom-left-radius:4px; }
+.msg.assistant.thinking::after { content:"…"; animation:blink 1s infinite; }
+@keyframes blink { 50% { opacity:.2 } }
+.chips { display:flex; flex-wrap:wrap; gap:6px; margin-top:8px; }
+.chip { font-size:11.5px; background:#12203a; border:1px solid var(--border); color:#9db4e8; padding:3px 9px; border-radius:999px; }
+.chip.tool { color:#ffd28a; border-color:#4a3d20; background:#241d0e; }
+.chip.tool.done { color:#9be8b0; border-color:#1f4a2c; background:#0e2416; }
+.notice { font-size:12px; color:#ffd28a; margin-top:6px; }
+.msg b { color:#fff; } .msg code { background:#0c1120; padding:1px 5px; border-radius:5px; font-size:13px; }
+footer { padding:14px 20px 18px; background:var(--panel); border-top:1px solid #232c44; }
+.inputrow { display:flex; gap:10px; max-width:880px; margin:0 auto; }
+textarea { flex:1; resize:none; background:var(--panel2); border:1px solid var(--border); border-radius:10px; color:var(--text); padding:11px 14px; font-size:14.5px; font-family:inherit; height:52px; }
+textarea:focus, input:focus, select:focus { outline:none; border-color:var(--accent); }
+.hint { text-align:center; color:var(--muted); font-size:12px; margin-top:8px; }
+.empty { color:var(--muted); text-align:center; margin-top:60px; font-size:14.5px; line-height:1.8; }
+/* --- modal réglages --- */
+#overlay { display:none; position:fixed; inset:0; background:rgba(5,8,15,.7); z-index:10; }
+#modal { display:none; position:fixed; z-index:11; top:5vh; left:50%; transform:translateX(-50%); width:min(860px, 94vw); max-height:88vh; overflow-y:auto; background:var(--panel); border:1px solid var(--border); border-radius:14px; padding:20px; }
+#modal h2 { margin:0 0 14px; font-size:17px; }
+.tabs { display:flex; gap:8px; margin-bottom:16px; }
+.tabs button.active { background:var(--accent); border-color:var(--accent); color:#fff; }
+.tabpane { display:none; }
+.tabpane.active { display:block; }
+.card { background:var(--panel2); border:1px solid var(--border); border-radius:10px; padding:12px 14px; margin-bottom:10px; font-size:13.5px; }
+.card .row { display:flex; align-items:center; gap:10px; flex-wrap:wrap; }
+.card .name { font-weight:600; }
+.card .meta { color:var(--muted); font-size:12px; word-break:break-all; }
+.card .errtxt { color:#ff9b9b; font-size:12px; margin-top:4px; }
+.card .toollist { color:#9db4e8; font-size:12px; margin-top:4px; }
+.card .actions { margin-left:auto; display:flex; gap:6px; }
+.form { background:var(--panel2); border:1px dashed var(--border); border-radius:10px; padding:14px; margin-top:14px; }
+.form h3 { margin:0 0 10px; font-size:14px; }
+.form label { display:block; font-size:12px; color:var(--muted); margin:8px 0 4px; }
+.form input, .form select, .form textarea { width:100%; background:var(--bg); border:1px solid var(--border); border-radius:8px; color:var(--text); padding:8px 10px; font-size:13.5px; font-family:inherit; }
+.form textarea { height:110px; resize:vertical; }
+.form .foot { margin-top:12px; display:flex; align-items:center; gap:10px; }
+.form .feedback { font-size:12px; color:var(--muted); }
+.dirinfo { font-size:12px; color:var(--muted); margin-bottom:10px; word-break:break-all; }
+</style>
+</head>
+<body>
+<header>
+  <h1>Assistant équipe <span style="color:var(--muted);font-weight:400">· 100% local</span></h1>
+  <div class="status"><span class="dot" id="dot"></span><span id="statustext">connexion…</span></div>
+  <div class="hbtns">
+    <button id="reindex" title="Relire les notes du vault Obsidian">&#8635; Réindexer</button>
+    <button id="settings">&#9881; Réglages</button>
+  </div>
+</header>
+<div id="chat"><div class="empty">Posez une question sur les projets et la documentation de l'équipe.<br>L'assistant peut aussi utiliser les serveurs MCP et les skills configurés dans les réglages.</div></div>
+<footer>
+  <div class="inputrow">
+    <textarea id="input" placeholder="Votre question… (Entrée pour envoyer, Maj+Entrée pour une nouvelle ligne)"></textarea>
+    <button id="send" class="primary">Envoyer</button>
+  </div>
+  <div class="hint">Réponses générées localement. L'assistant peut appeler des outils (MCP) : les appels sont affichés dans la conversation.</div>
+</footer>
+
+<div id="overlay"></div>
+<div id="modal">
+  <h2>Réglages</h2>
+  <div class="tabs">
+    <button data-tab="mcp" class="active">Serveurs MCP</button>
+    <button data-tab="rules">Rules</button>
+    <button data-tab="skills">Skills</button>
+  </div>
+
+  <div class="tabpane active" id="pane-mcp">
+    <div class="dirinfo" id="mcp-config-path"></div>
+    <div id="mcp-list"></div>
+    <div class="form">
+      <h3>Ajouter un serveur MCP</h3>
+      <label>Nom (identifiant)</label>
+      <input id="mcp-name" placeholder="ex : filesystem, jira, meteo…">
+      <label>Type</label>
+      <select id="mcp-type">
+        <option value="stdio">stdio — commande locale (npx, uvx, docker, node…)</option>
+        <option value="http">http — serveur distant (Streamable HTTP)</option>
+      </select>
+      <div id="mcp-stdio-fields">
+        <label>Commande complète</label>
+        <input id="mcp-command" placeholder="ex : npx -y @modelcontextprotocol/server-filesystem C:\projets">
+      </div>
+      <div id="mcp-http-fields" style="display:none">
+        <label>URL du serveur</label>
+        <input id="mcp-url" placeholder="ex : http://localhost:8080/mcp">
+        <label>Header Authorization (optionnel)</label>
+        <input id="mcp-auth" placeholder="ex : Bearer xxxxx">
+      </div>
+      <div class="foot">
+        <button class="primary" id="mcp-add">Ajouter et connecter</button>
+        <span class="feedback" id="mcp-feedback"></span>
+      </div>
+    </div>
+  </div>
+
+  <div class="tabpane" id="pane-rules">
+    <div class="dirinfo" id="rules-dir"></div>
+    <div id="rules-list"></div>
+    <div class="form">
+      <h3>Ajouter une rule</h3>
+      <label>Nom du fichier</label>
+      <input id="rule-name" placeholder="ex : ton-et-langue">
+      <label>Contenu (markdown) — injecté dans chaque conversation</label>
+      <textarea id="rule-content" placeholder="ex : Réponds toujours en français. Quand tu cites un projet, mentionne son repo GitHub."></textarea>
+      <div class="foot">
+        <button class="primary" id="rule-add">Enregistrer</button>
+        <span class="feedback" id="rule-feedback"></span>
+      </div>
+    </div>
+  </div>
+
+  <div class="tabpane" id="pane-skills">
+    <div class="dirinfo" id="skills-dir"></div>
+    <div id="skills-list"></div>
+    <div class="form">
+      <h3>Ajouter une skill</h3>
+      <label>Identifiant</label>
+      <input id="skill-id" placeholder="ex : rapport-hebdo">
+      <label>Description (quand l'assistant doit-il l'utiliser ?)</label>
+      <input id="skill-desc" placeholder="ex : Génère le rapport hebdomadaire de l'équipe. Utiliser quand on demande un rapport ou un bilan.">
+      <label>Contenu SKILL.md (les instructions détaillées)</label>
+      <textarea id="skill-content" placeholder="## Étapes&#10;1. …&#10;2. …"></textarea>
+      <div class="foot">
+        <button class="primary" id="skill-add">Enregistrer</button>
+        <span class="feedback" id="skill-feedback"></span>
+      </div>
+    </div>
+  </div>
+</div>
+
+<script>
+var chat = document.getElementById("chat");
+var input = document.getElementById("input");
+var sendBtn = document.getElementById("send");
+var msgs = [];
+var busy = false;
+var lastStatus = null;
+
+function esc(s) { return String(s).replace(/&/g,"&amp;").replace(/</g,"&lt;").replace(/>/g,"&gt;"); }
+function mdLite(s) {
+  return esc(s).replace(/\*\*([^*]+)\*\*/g, "<b>$1</b>").replace(/`([^`]+)`/g, "<code>$1</code>");
+}
+
+function render() {
+  chat.innerHTML = "";
+  if (!msgs.length) return;
+  msgs.forEach(function (m) {
+    var div = document.createElement("div");
+    div.className = "msg " + m.role + (m.pending ? " thinking" : "");
+    div.innerHTML = mdLite(m.content || "");
+    if (m.tools && m.tools.length) {
+      var tc = document.createElement("div");
+      tc.className = "chips";
+      m.tools.forEach(function (t) {
+        var c = document.createElement("span");
+        c.className = "chip tool" + (t.done ? " done" : "");
+        c.title = t.preview || "";
+        c.textContent = (t.done ? "\u2713 " : "\u2699 ") + t.name;
+        tc.appendChild(c);
+      });
+      div.prepend(tc);
+    }
+    if (m.sources && m.sources.length) {
+      var sc = document.createElement("div");
+      sc.className = "chips";
+      var seen = {};
+      m.sources.forEach(function (s) {
+        if (seen[s.title]) return; seen[s.title] = 1;
+        var c = document.createElement("span");
+        c.className = "chip";
+        c.textContent = "\uD83D\uDCC4 " + s.title;
+        sc.appendChild(c);
+      });
+      div.appendChild(sc);
+    }
+    if (m.notices && m.notices.length) {
+      m.notices.forEach(function (n) {
+        var d = document.createElement("div");
+        d.className = "notice";
+        d.textContent = "\u26A0 " + n;
+        div.appendChild(d);
+      });
+    }
+    chat.appendChild(div);
+  });
+  chat.scrollTop = chat.scrollHeight;
+}
+
+function refreshStatus() {
+  return fetch("/api/status").then(function (r) { return r.json(); }).then(function (s) {
+    lastStatus = s;
+    var ok = s.ollama;
+    document.getElementById("dot").className = "dot" + (ok ? " ok" : "");
+    var mcpOk = (s.mcp || []).filter(function (m) { return m.status === "connecté"; }).length;
+    var txt = ok ? ("Ollama · " + s.model + (s.modelInstalled ? "" : " (non installé !)")) : "Ollama injoignable";
+    txt += " · " + s.notes + " notes (" + (s.mode === "vector" ? "sémantique" : "mots-clés") + ")";
+    txt += " · MCP : " + mcpOk + "/" + (s.mcp || []).length;
+    if ((s.skills || []).length) txt += " · " + s.skills.length + " skill(s)";
+    document.getElementById("statustext").textContent = txt;
+    return s;
+  }).catch(function () {});
+}
+refreshStatus();
+setInterval(refreshStatus, 15000);
+
+document.getElementById("reindex").onclick = function () {
+  var b = document.getElementById("reindex");
+  b.disabled = true; b.textContent = "Indexation…";
+  fetch("/api/reindex", { method: "POST" }).then(function (r) { return r.json(); }).then(function (j) {
+    b.textContent = "\u21BB " + j.notes + " notes";
+    refreshStatus();
+    setTimeout(function () { b.textContent = "\u21BB Réindexer"; b.disabled = false; }, 2500);
+  }).catch(function () { b.textContent = "\u21BB Réindexer"; b.disabled = false; });
+};
+
+function send() {
+  var q = input.value.trim();
+  if (!q || busy) return;
+  busy = true; sendBtn.disabled = true;
+  input.value = "";
+  msgs.push({ role: "user", content: q });
+  var asst = { role: "assistant", content: "", sources: [], tools: [], notices: [], pending: true };
+  var history = msgs.map(function (m) { return { role: m.role, content: m.content }; });
+  msgs.push(asst);
+  render();
+
+  fetch("/api/chat", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ messages: history }),
+  }).then(function (res) {
+    var reader = res.body.getReader();
+    var dec = new TextDecoder();
+    var buf = "";
+    function pump() {
+      return reader.read().then(function (r) {
+        if (r.done) { finish(); return; }
+        buf += dec.decode(r.value, { stream: true });
+        var nl;
+        while ((nl = buf.indexOf("\n")) >= 0) {
+          var line = buf.slice(0, nl).trim();
+          buf = buf.slice(nl + 1);
+          if (!line) continue;
+          try {
+            var ev = JSON.parse(line);
+            if (ev.type === "sources") asst.sources = ev.sources;
+            if (ev.type === "delta") { asst.content += ev.content; asst.pending = false; }
+            if (ev.type === "tool_call") { asst.tools.push({ name: ev.name, done: false }); asst.pending = false; }
+            if (ev.type === "tool_result") {
+              for (var i = asst.tools.length - 1; i >= 0; i--) {
+                if (asst.tools[i].name === ev.name && !asst.tools[i].done) { asst.tools[i].done = true; asst.tools[i].preview = ev.preview; break; }
+              }
+            }
+            if (ev.type === "notice") asst.notices.push(ev.message);
+            if (ev.type === "error") { asst.content = ev.message; asst.pending = false; }
+          } catch (e) {}
+        }
+        render();
+        return pump();
+      });
+    }
+    return pump();
+  }).catch(function () {
+    asst.content = "Erreur de connexion au serveur local.";
+    finish();
+  });
+
+  function finish() {
+    asst.pending = false;
+    busy = false; sendBtn.disabled = false;
+    render();
+    input.focus();
+  }
+}
+sendBtn.onclick = send;
+input.addEventListener("keydown", function (e) {
+  if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); send(); }
+});
+input.focus();
+
+/* ------------------------- Réglages ------------------------- */
+var overlay = document.getElementById("overlay");
+var modal = document.getElementById("modal");
+document.getElementById("settings").onclick = function () {
+  overlay.style.display = "block"; modal.style.display = "block";
+  refreshStatus().then(fillSettings);
+};
+overlay.onclick = function () { overlay.style.display = "none"; modal.style.display = "none"; };
+document.querySelectorAll(".tabs button").forEach(function (b) {
+  b.onclick = function () {
+    document.querySelectorAll(".tabs button").forEach(function (x) { x.classList.remove("active"); });
+    document.querySelectorAll(".tabpane").forEach(function (x) { x.classList.remove("active"); });
+    b.classList.add("active");
+    document.getElementById("pane-" + b.dataset.tab).classList.add("active");
+  };
+});
+document.getElementById("mcp-type").onchange = function () {
+  var isHttp = this.value === "http";
+  document.getElementById("mcp-stdio-fields").style.display = isHttp ? "none" : "block";
+  document.getElementById("mcp-http-fields").style.display = isHttp ? "block" : "none";
+};
+
+function fillSettings() {
+  if (!lastStatus) return;
+  var s = lastStatus;
+  document.getElementById("mcp-config-path").textContent = "Config : " + (s.dirs ? s.dirs.config : "");
+  document.getElementById("rules-dir").textContent = "Les rules sont des fichiers .md injectés dans chaque conversation. Dossier : " + (s.dirs ? s.dirs.rules : "");
+  document.getElementById("skills-dir").textContent = "Les skills sont des dossiers contenant un SKILL.md, chargés à la demande par l'assistant. Dossier : " + (s.dirs ? s.dirs.skills : "");
+
+  var ml = document.getElementById("mcp-list");
+  ml.innerHTML = (s.mcp || []).length ? "" : '<div class="card">Aucun serveur MCP configuré pour le moment.</div>';
+  (s.mcp || []).forEach(function (m) {
+    var d = document.createElement("div");
+    d.className = "card";
+    var statusColor = m.status === "connecté" ? "var(--ok)" : "var(--err)";
+    d.innerHTML = '<div class="row"><span class="name">' + esc(m.name) + '</span>' +
+      '<span style="color:' + statusColor + ';font-size:12px">' + esc(m.status) + '</span>' +
+      '<span class="meta">' + esc(m.type) + ' · ' + esc(m.target) + '</span>' +
+      '<span class="actions"><button data-act="reconnect">Reconnecter</button><button data-act="remove" class="danger">Supprimer</button></span></div>' +
+      (m.error ? '<div class="errtxt">' + esc(m.error) + '</div>' : '') +
+      (m.tools && m.tools.length ? '<div class="toollist">Tools : ' + esc(m.tools.join(", ")) + '</div>' : '');
+    d.querySelector('[data-act="reconnect"]').onclick = function () { mcpAction("/api/mcp/reconnect", { name: m.name }); };
+    d.querySelector('[data-act="remove"]').onclick = function () { if (confirm("Supprimer le serveur \"" + m.name + "\" ?")) mcpAction("/api/mcp/remove", { name: m.name }); };
+    ml.appendChild(d);
+  });
+
+  var rl = document.getElementById("rules-list");
+  rl.innerHTML = (s.rules || []).length ? "" : '<div class="card">Aucune rule pour le moment.</div>';
+  (s.rules || []).forEach(function (r) {
+    var d = document.createElement("div");
+    d.className = "card";
+    d.innerHTML = '<div class="row"><span class="name">' + esc(r) + '</span><span class="actions"><button class="danger">Supprimer</button></span></div>';
+    d.querySelector("button").onclick = function () {
+      if (!confirm("Supprimer la rule \"" + r + "\" ?")) return;
+      post("/api/rules/remove", { name: r }).then(function () { refreshStatus().then(fillSettings); });
+    };
+    rl.appendChild(d);
+  });
+
+  var sl = document.getElementById("skills-list");
+  sl.innerHTML = (s.skills || []).length ? "" : '<div class="card">Aucune skill pour le moment.</div>';
+  (s.skills || []).forEach(function (sk) {
+    var d = document.createElement("div");
+    d.className = "card";
+    d.innerHTML = '<div class="row"><span class="name">' + esc(sk.id) + '</span><span class="actions"><button class="danger">Supprimer</button></span></div>' +
+      '<div class="meta">' + esc(sk.description) + '</div>';
+    d.querySelector("button").onclick = function () {
+      if (!confirm("Supprimer la skill \"" + sk.id + "\" ?")) return;
+      post("/api/skills/remove", { id: sk.id }).then(function () { refreshStatus().then(fillSettings); });
+    };
+    sl.appendChild(d);
+  });
+}
+
+function post(url, body) {
+  return fetch(url, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) })
+    .then(function (r) { return r.json(); });
+}
+function mcpAction(url, body) {
+  post(url, body).then(function () { refreshStatus().then(fillSettings); });
+}
+
+document.getElementById("mcp-add").onclick = function () {
+  var fb = document.getElementById("mcp-feedback");
+  var type = document.getElementById("mcp-type").value;
+  var body = {
+    name: document.getElementById("mcp-name").value,
+    type: type,
+    command: document.getElementById("mcp-command").value,
+    url: document.getElementById("mcp-url").value,
+    authorization: document.getElementById("mcp-auth").value,
+  };
+  fb.textContent = "Connexion en cours…";
+  post("/api/mcp/add", body).then(function (j) {
+    if (j.error) { fb.textContent = "Erreur : " + j.error; return; }
+    var added = (j.servers || []).filter(function (m) { return m.name === body.name.trim(); })[0];
+    fb.textContent = added && added.status === "connecté" ? ("Connecté — " + added.tools.length + " tool(s).") : "Ajouté, mais connexion en échec (voir la liste).";
+    refreshStatus().then(fillSettings);
+  }).catch(function () { fb.textContent = "Erreur réseau."; });
+};
+
+document.getElementById("rule-add").onclick = function () {
+  var fb = document.getElementById("rule-feedback");
+  post("/api/rules/add", { name: document.getElementById("rule-name").value, content: document.getElementById("rule-content").value })
+    .then(function (j) {
+      fb.textContent = j.error ? "Erreur : " + j.error : "Rule enregistrée — active dès le prochain message.";
+      if (!j.error) { document.getElementById("rule-name").value = ""; document.getElementById("rule-content").value = ""; }
+      refreshStatus().then(fillSettings);
+    });
+};
+
+document.getElementById("skill-add").onclick = function () {
+  var fb = document.getElementById("skill-feedback");
+  post("/api/skills/add", {
+    id: document.getElementById("skill-id").value,
+    description: document.getElementById("skill-desc").value,
+    content: document.getElementById("skill-content").value,
+  }).then(function (j) {
+    fb.textContent = j.error ? "Erreur : " + j.error : "Skill enregistrée — visible par l'assistant dès le prochain message.";
+    if (!j.error) { document.getElementById("skill-id").value = ""; document.getElementById("skill-desc").value = ""; document.getElementById("skill-content").value = ""; }
+    refreshStatus().then(fillSettings);
+  });
+};
+</script>
+</body>
+</html>
